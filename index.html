@@ -1,0 +1,701 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Quadros na parede</title>
+<meta name="description" content="App de realidade mista para Meta Quest 3: escolha fotos do headset e pendure nas paredes reais da sua casa.">
+<style>
+:root{color-scheme:dark;--bg:#141210;--card:#1f1c19;--ink:#f3ede4;--mute:#b3a998;--acc:#e8b04a;--line:#3a342d}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:1100px;margin:0 auto;padding:28px 20px 60px}
+h1{font-size:44px;line-height:1.05;margin:0 0 8px;font-weight:800;letter-spacing:-.01em}
+h2{font-size:22px;margin:36px 0 12px}
+p{margin:0 0 12px;color:var(--mute);max-width:70ch}
+.bar{display:flex;flex-wrap:wrap;gap:12px;margin:22px 0}
+button,label.btn{font:inherit;font-weight:600;border:0;border-radius:14px;padding:14px 22px;min-height:52px;cursor:pointer;background:var(--card);color:var(--ink);border:1px solid var(--line);display:inline-flex;align-items:center;gap:8px}
+button:focus-visible,label.btn:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+button.main{background:var(--acc);color:#1b1407;border-color:var(--acc);font-size:20px;padding:16px 30px}
+button:disabled{opacity:.45;cursor:not-allowed}
+label.btn input{position:absolute;opacity:0;width:1px;height:1px}
+#status{min-height:1.5em;color:var(--acc);font-weight:600}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:14px}
+figure{margin:0;position:relative;background:#fff;padding:8px 8px 6px;border-radius:4px;box-shadow:0 6px 18px #0008}
+figure img{display:block;width:100%;aspect-ratio:1;object-fit:cover;background:#ddd}
+figcaption{font-size:13px;color:#333;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding-top:4px}
+.badge{position:absolute;left:12px;top:12px;background:var(--acc);color:#1b1407;font-size:12px;font-weight:700;padding:2px 8px;border-radius:99px}
+.x{position:absolute;right:4px;top:4px;min-height:36px;width:36px;padding:0;justify-content:center;border-radius:99px;background:#000a;border:0;font-size:20px}
+.empty{border:2px dashed var(--line);border-radius:16px;padding:40px 20px;text-align:center;color:var(--mute)}
+.help{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}
+.help div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px}
+.help b{color:var(--acc)}
+.help ul{margin:6px 0 0;padding-left:20px;color:var(--mute)}
+.warn{background:#3a2412;border:1px solid #7a4a1c;color:#ffd9a8;border-radius:12px;padding:12px 16px;margin:16px 0;display:none}
+.danger{color:#ff9b8a}
+canvas{position:fixed;left:0;top:0;width:1px;height:1px;pointer-events:none}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js"}}</script>
+</head>
+<body>
+<main>
+  <h1>Quadros na parede</h1>
+  <p>Escolha fotos guardadas no seu Quest 3 e pendure nas paredes reais da sua casa. Elas ficam no lugar e voltam na próxima vez que você abrir.</p>
+  <div class="warn" id="warn"></div>
+
+  <div class="bar">
+    <label class="btn">Escolher fotos<input type="file" id="pick" accept="image/*" multiple></label>
+    <label class="btn">Escolher uma pasta<input type="file" id="pickDir" webkitdirectory multiple></label>
+    <button class="main" id="enter" disabled>Pendurar nas paredes</button>
+  </div>
+  <div id="status" role="status"></div>
+
+  <h2 id="count">Suas fotos</h2>
+  <div id="grid"></div>
+
+  <h2>Como usar no headset</h2>
+  <div class="help">
+    <div><b>Com os controles</b>
+      <ul>
+        <li>Gatilho numa parede: pendura a foto atual</li>
+        <li>Gatilho numa foto: segura e arrasta para outro lugar</li>
+        <li>Analógico para os lados: troca a foto</li>
+        <li>Analógico para cima ou baixo: aumenta ou diminui</li>
+        <li>B ou Y apontando para uma foto: tira da parede</li>
+        <li>A ou X: espalha as fotos que faltam pelas paredes</li>
+        <li>Apertar o analógico: mostra as paredes detectadas</li>
+      </ul></div>
+    <div><b>Com as mãos</b>
+      <ul>
+        <li>Faça a pinça apontando para a parede para pendurar</li>
+        <li>A próxima foto já fica pronta depois de cada uma</li>
+        <li>Pinça numa foto pendurada: segura e arrasta</li>
+      </ul></div>
+    <div><b>Antes da primeira vez</b>
+      <ul>
+        <li>Faça a Configuração de espaço do Quest (Configurações › Ambiente físico › Configuração de espaço) para ele conhecer suas paredes</li>
+        <li>Quando o navegador pedir, permita o acesso aos dados espaciais</li>
+        <li>Não use guia anônima: ela não guarda as posições</li>
+      </ul></div>
+  </div>
+
+  <div class="bar" style="margin-top:32px">
+    <button id="clearWalls">Tirar todas das paredes</button>
+    <button id="clearAll" class="danger">Apagar todas as fotos do app</button>
+  </div>
+  <p style="font-size:14px">As fotos são copiadas só para a memória deste navegador no Quest. Nada é enviado para a internet.</p>
+</main>
+
+<script type="module">
+import * as THREE from 'three';
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const MAX_SIDE = 1280;          // pixels per photo texture (sharp enough on Quest 3, light on memory)
+const BORDER = 0.06;            // frame border, relative to photo height
+const DEPTH = 0.03;             // frame depth, relative to photo height
+
+/* ---------------- storage: photos in IndexedDB, layout in localStorage ---------------- */
+const dbp = new Promise((res, rej) => {
+  const r = indexedDB.open('quadros', 1);
+  r.onupgradeneeded = () => r.result.createObjectStore('fotos', { keyPath: 'id' });
+  r.onsuccess = () => res(r.result);
+  r.onerror = () => rej(r.error);
+});
+const req = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+const store = async mode => (await dbp).transaction('fotos', mode).objectStore('fotos');
+const dbAll = async () => req((await store('readonly')).getAll());
+const dbPut = async v => req((await store('readwrite')).put(v));
+const dbDel = async id => req((await store('readwrite')).delete(id));
+const dbClear = async () => req((await store('readwrite')).clear());
+
+const LKEY = 'quadros.layout.v1';
+let layout = {};
+try { layout = JSON.parse(localStorage.getItem(LKEY)) || {}; } catch { layout = {}; }
+layout.items = Array.isArray(layout.items) ? layout.items : [];
+layout.anchor = layout.anchor || null;
+layout.size = layout.size || 0.45;
+function saveLayout() {
+  try { localStorage.setItem(LKEY, JSON.stringify({ anchor: layout.anchor, size: layout.size, items: layout.items })); } catch {}
+}
+
+let photos = [];
+const thumbs = new Map();
+const thumbUrl = p => { if (!thumbs.has(p.id)) thumbs.set(p.id, URL.createObjectURL(p.blob)); return thumbs.get(p.id); };
+const byId = id => photos.find(p => p.id === id);
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2));
+
+async function shrink(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const s = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+    const w = Math.max(1, Math.round(img.naturalWidth * s)), h = Math.max(1, Math.round(img.naturalHeight * s));
+    const c = document.createElement('canvas');
+    c.width = w; c.height = h;
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
+    g.drawImage(img, 0, 0, w, h);
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9));
+    return { blob, w, h };
+  } finally { URL.revokeObjectURL(url); }
+}
+
+async function importFiles(list) {
+  const files = [...list].filter(f => f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|bmp)$/i.test(f.name))
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
+  if (!files.length) { setStatus('Nenhuma imagem encontrada nessa seleção.'); return; }
+  let ok = 0, bad = 0;
+  const base = Date.now();
+  for (let i = 0; i < files.length; i++) {
+    setStatus(`Preparando foto ${i + 1} de ${files.length}…`);
+    try {
+      const { blob, w, h } = await shrink(files[i]);
+      const rec = { id: uid(), name: files[i].name, w, h, blob, added: base + i };
+      await dbPut(rec);
+      photos.push(rec);
+      ok++;
+    } catch { bad++; }
+  }
+  setStatus(`${ok} foto${ok === 1 ? '' : 's'} adicionada${ok === 1 ? '' : 's'}` + (bad ? `. ${bad} não puderam ser abertas.` : '.'));
+  renderGrid();
+}
+
+function setStatus(t) { $('#status').textContent = t; }
+
+function renderGrid() {
+  const on = new Set(layout.items.map(i => i.id));
+  $('#count').textContent = photos.length ? `Suas fotos (${photos.length}, ${on.size} na parede)` : 'Suas fotos';
+  $('#grid').innerHTML = photos.length
+    ? photos.map(p => `<figure><img src="${thumbUrl(p)}" alt="" loading="lazy"><figcaption>${esc(p.name)}</figcaption>${on.has(p.id) ? '<span class="badge">na parede</span>' : ''}<button class="x" data-del="${esc(p.id)}" aria-label="Remover ${esc(p.name)}">×</button></figure>`).join('')
+    : '<div class="empty">Nenhuma foto ainda. Toque em “Escolher fotos” e selecione as imagens da sua pasta.</div>';
+  $('#enter').disabled = !photos.length || !xrOK;
+}
+
+$('#pick').addEventListener('change', e => { importFiles(e.target.files); e.target.value = ''; });
+$('#pickDir').addEventListener('change', e => { importFiles(e.target.files); e.target.value = ''; });
+$('#grid').addEventListener('click', async e => {
+  const id = e.target.closest('[data-del]')?.dataset.del;
+  if (!id) return;
+  await dbDel(id);
+  photos = photos.filter(p => p.id !== id);
+  layout.items = layout.items.filter(i => i.id !== id);
+  saveLayout();
+  renderGrid();
+});
+$('#clearWalls').addEventListener('click', () => {
+  layout.items = []; saveLayout(); renderGrid(); setStatus('Todas as fotos foram tiradas das paredes.');
+});
+let armed = false;
+$('#clearAll').addEventListener('click', async e => {
+  if (!armed) { armed = true; e.target.textContent = 'Toque de novo para apagar tudo'; return; }
+  armed = false; e.target.textContent = 'Apagar todas as fotos do app';
+  await dbClear(); photos = []; layout.items = []; saveLayout(); renderGrid(); setStatus('Fotos apagadas do app.');
+});
+
+let xrOK = false;
+(async () => {
+  try { photos = (await dbAll()).sort((a, b) => a.added - b.added); } catch { setStatus('Não consegui abrir o armazenamento do navegador.'); }
+  try { navigator.storage?.persist?.(); } catch {}
+  try { xrOK = !!(navigator.xr && await navigator.xr.isSessionSupported('immersive-ar')); } catch { xrOK = false; }
+  if (!xrOK) {
+    const w = $('#warn');
+    w.style.display = 'block';
+    w.textContent = 'Este navegador não tem realidade mista. Abra este endereço no navegador do Meta Quest 3 para pendurar as fotos. Aqui você ainda pode ver e organizar as fotos.';
+  }
+  renderGrid();
+})();
+
+/* ---------------- three.js scene ---------------- */
+const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+renderer.setPixelRatio(1);
+renderer.setSize(window.innerWidth, window.innerHeight, false);
+renderer.setClearColor(0x000000, 0);
+renderer.xr.enabled = true;
+renderer.xr.setReferenceSpaceType('local-floor');
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(70, 1, 0.01, 50);
+const clock = new THREE.Clock();
+const ray = new THREE.Raycaster(); ray.far = 12;
+
+const room = new THREE.Group();     // follows the saved spatial anchor; photos live inside it
+room.matrixAutoUpdate = false;
+scene.add(room);
+const walls = new THREE.Group();
+walls.visible = false;
+scene.add(walls);
+
+const frameColor = 0x1c1a18, frameHover = 0xe8b04a;
+const texCache = new Map();
+function getTex(p) {
+  if (texCache.has(p.id)) return texCache.get(p.id);
+  const entry = { tex: null, img: null, ready: null };
+  entry.ready = new Promise(res => {
+    const img = new Image();
+    img.onload = () => {
+      const t = new THREE.Texture(img);
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = 4;
+      t.needsUpdate = true;
+      entry.tex = t; entry.img = img;
+      res(entry);
+    };
+    img.onerror = () => res(entry);
+    img.src = thumbUrl(p);
+  });
+  texCache.set(p.id, entry);
+  return entry;
+}
+
+function makePhotoGroup(p, ghost) {
+  const a = p.w / p.h;
+  const g = new THREE.Group();
+  g.matrixAutoUpdate = false;
+  const fm = new THREE.MeshBasicMaterial({ color: ghost ? 0xffffff : frameColor, transparent: ghost, opacity: ghost ? 0.35 : 1 });
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(a + 2 * BORDER, 1 + 2 * BORDER, DEPTH), fm);
+  frame.position.z = -DEPTH / 2;
+  frame.updateMatrix();
+  const pm = new THREE.MeshBasicMaterial({ color: 0x777777, transparent: ghost, opacity: ghost ? 0.6 : 1 });
+  const pic = new THREE.Mesh(new THREE.PlaneGeometry(a, 1), pm);
+  pic.position.z = 0.002;
+  pic.updateMatrix();
+  g.add(frame, pic);
+  const e = getTex(p);
+  e.ready.then(en => { if (en.tex) { pm.map = en.tex; pm.color.set(0xffffff); pm.needsUpdate = true; } });
+  return { g, frame, fm };
+}
+
+/* placed items: id -> { id, g, frame, fm, m (pose in room space, no scale), s (height in meters) } */
+const placed = new Map();
+const _m = new THREE.Matrix4(), _inv = new THREE.Matrix4();
+function applyItem(it) {
+  it.g.matrix.copy(it.m).multiply(_m.makeScale(it.s, it.s, it.s));
+  it.g.matrixWorldNeedsUpdate = true;
+}
+function setItemWorld(it, worldPose) {
+  room.updateMatrixWorld(true);
+  _inv.copy(room.matrixWorld).invert();
+  it.m.multiplyMatrices(_inv, worldPose);
+  applyItem(it);
+}
+function createItem(p, s) {
+  const { g, frame, fm } = makePhotoGroup(p, false);
+  const it = { id: p.id, g, frame, fm, m: new THREE.Matrix4(), s };
+  frame.userData.item = it;
+  return it;
+}
+function placePhoto(p, worldPose, s) {
+  if (placed.has(p.id)) room.remove(placed.get(p.id).g);
+  const it = createItem(p, s);
+  room.add(it.g);
+  placed.set(p.id, it);
+  setItemWorld(it, worldPose);
+  return it;
+}
+function removeItem(it) {
+  room.remove(it.g);
+  placed.delete(it.id);
+  persist();
+  hud('Foto tirada da parede');
+}
+function persist() {
+  layout.items = [...placed.values()].map(it => ({ id: it.id, m: it.m.toArray(), s: it.s }));
+  saveLayout();
+  hudDirty = true;
+}
+
+/* pose of a photo hanging on a wall at point, facing the viewer, kept upright */
+const UP = new THREE.Vector3(0, 1, 0);
+function headPos() { return new THREE.Vector3().setFromMatrixPosition(renderer.xr.getCamera().matrixWorld); }
+function wallPose(point, normal, s) {
+  const n = normal.clone();
+  if (n.dot(headPos().sub(point)) < 0) n.negate();
+  const up = UP.clone().addScaledVector(n, -UP.dot(n));
+  if (up.lengthSq() < 1e-4) up.set(0, 0, -1);
+  up.normalize();
+  const x = new THREE.Vector3().crossVectors(up, n);
+  return new THREE.Matrix4().makeBasis(x, up, n).setPosition(point.clone().addScaledVector(n, DEPTH * s + 0.004));
+}
+function floatPose(origin, dir) {
+  const p = origin.clone().addScaledVector(dir, 2);
+  const n = dir.clone().negate(); n.y = 0;
+  if (n.lengthSq() < 1e-4) n.set(0, 0, 1);
+  return wallPose(p, n.normalize(), 0);
+}
+
+/* ---------------- detected planes (walls) ---------------- */
+const planeMap = new Map();
+let hasLabels = false;
+function updatePlanes(frame, ref) {
+  const planes = frame.detectedPlanes || session?.detectedPlanes;
+  if (!planes) return;
+  const seen = new Set();
+  planes.forEach(p => {
+    seen.add(p);
+    let e = planeMap.get(p);
+    if (!e || e.t !== p.lastChangedTime) {
+      if (e) { walls.remove(e.mesh); e.mesh.geometry.dispose(); }
+      const shape = new THREE.Shape();
+      p.polygon.forEach((v, i) => i ? shape.lineTo(v.x, v.z) : shape.moveTo(v.x, v.z));
+      const geo = new THREE.ShapeGeometry(shape);
+      geo.rotateX(Math.PI / 2);
+      const label = p.semanticLabel || '';
+      if (label) hasLabels = true;
+      const vertical = p.orientation === 'vertical';
+      const mesh = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({
+        color: label === 'wall' ? 0x5fc8ff : vertical ? 0xb48cff : 0x7cff9a,
+        transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false }));
+      mesh.matrixAutoUpdate = false;
+      mesh.visible = vertical;
+      walls.add(mesh);
+      e = { mesh, t: p.lastChangedTime, plane: p, vertical, label };
+      planeMap.set(p, e);
+    }
+    const pose = frame.getPose(p.planeSpace, ref);
+    if (pose) { e.mesh.matrix.fromArray(pose.transform.matrix); e.mesh.matrixWorldNeedsUpdate = true; }
+  });
+  for (const [p, e] of planeMap) if (!seen.has(p)) { walls.remove(e.mesh); e.mesh.geometry.dispose(); planeMap.delete(p); }
+}
+const wallTargets = () => { const out = []; for (const e of planeMap.values()) if (e.vertical) out.push(e.mesh); return out; };
+const photoTargets = () => [...placed.values()].map(it => it.frame);
+
+/* ---------------- spatial anchor (one per house, all photos relative to it) ---------------- */
+let session = null, anchor = null, anchorPending = false, restoring = false, roomCaptureUsed = false;
+async function ensureRoom(worldPose, frame, ref) {
+  if (anchor || anchorPending || restoring || !frame.createAnchor) return;
+  if (!placed.size) {            // nothing yet: put the house origin right where the first photo goes
+    const p = new THREE.Vector3().setFromMatrixPosition(worldPose);
+    room.matrix.makeTranslation(p.x, p.y, p.z);
+    room.matrixWorldNeedsUpdate = true;
+    room.updateMatrixWorld(true);
+  }
+  const pos = new THREE.Vector3(), q = new THREE.Quaternion(), sc = new THREE.Vector3();
+  room.matrixWorld.decompose(pos, q, sc);
+  anchorPending = true;
+  try {
+    const a = await frame.createAnchor(new XRRigidTransform({ x: pos.x, y: pos.y, z: pos.z }, { x: q.x, y: q.y, z: q.z, w: q.w }), ref);
+    anchor = a;
+    if (a.requestPersistentHandle) {
+      layout.anchor = await a.requestPersistentHandle();
+      saveLayout();
+    }
+  } catch (err) {
+    hud('Não consegui salvar a posição: as fotos não vão voltar na próxima vez.', 6);
+  } finally { anchorPending = false; }
+}
+
+/* ---------------- HUD (small panel that follows your view) ---------------- */
+const hc = document.createElement('canvas'); hc.width = 1024; hc.height = 300;
+const hctx = hc.getContext('2d');
+const hudTex = new THREE.CanvasTexture(hc); hudTex.colorSpace = THREE.SRGBColorSpace;
+const hudMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.46, 0.46 * 300 / 1024),
+  new THREE.MeshBasicMaterial({ map: hudTex, transparent: true, depthTest: false }));
+hudMesh.renderOrder = 10;
+scene.add(hudMesh);
+let msg = '', msgUntil = 0, hudDirty = true, usingHands = false;
+function hud(m, secs = 4) { msg = m; msgUntil = performance.now() + secs * 1000; hudDirty = true; }
+function rr(x, y, w, h, r) { hctx.beginPath(); hctx.roundRect(x, y, w, h, r); }
+function wrap(text, x, y, maxW, lh, maxLines) {
+  const words = text.split(' '); let line = '', n = 0;
+  for (const w of words) {
+    const t = line ? line + ' ' + w : w;
+    if (hctx.measureText(t).width > maxW && line) { hctx.fillText(line, x, y + n * lh); line = w; if (++n >= maxLines) return; }
+    else line = t;
+  }
+  if (line) hctx.fillText(line, x, y + n * lh);
+}
+function drawHud() {
+  hudDirty = false;
+  const W = hc.width, H = hc.height;
+  hctx.clearRect(0, 0, W, H);
+  rr(0, 0, W, H, 36); hctx.fillStyle = 'rgba(20,18,16,0.86)'; hctx.fill();
+  const p = photos[cur];
+  const e = p && texCache.get(p.id);
+  hctx.fillStyle = '#fff'; rr(24, 24, 252, 252, 10); hctx.fill();
+  if (e?.img) {
+    const s = Math.min(232 / e.img.width, 232 / e.img.height), w = e.img.width * s, h = e.img.height * s;
+    hctx.drawImage(e.img, 24 + (252 - w) / 2, 24 + (252 - h) / 2, w, h);
+  }
+  const X = 306, MW = W - X - 30;
+  hctx.fillStyle = '#f3ede4'; hctx.font = '700 44px system-ui, sans-serif';
+  hctx.fillText(p ? `Foto ${cur + 1} de ${photos.length}` : 'Sem fotos', X, 74);
+  hctx.font = '30px system-ui, sans-serif'; hctx.fillStyle = '#b3a998';
+  if (p) wrap(`${p.name} · ${placed.has(p.id) ? 'já está na parede' : Math.round(layout.size * 100) + ' cm de altura'}`, X, 118, MW, 36, 1);
+  hctx.fillStyle = '#e8b04a'; hctx.font = '600 32px system-ui, sans-serif';
+  if (msg) wrap(msg, X, 168, MW, 38, 2);
+  hctx.fillStyle = '#d8cfc2'; hctx.font = '24px system-ui, sans-serif';
+  wrap(usingHands
+    ? 'Pinça na parede: pendurar · Pinça na foto: arrastar'
+    : 'Gatilho: pendurar/arrastar · Analógico ◀▶ trocar, ▲▼ tamanho · B/Y tirar · A/X espalhar',
+    X, 252, MW, 28, 2);
+  hudTex.needsUpdate = true;
+}
+const _hp = new THREE.Vector3(), _hf = new THREE.Vector3(), _ht = new THREE.Vector3();
+let hudPlaced = false;
+function updateHud(dt) {
+  if (msg && performance.now() > msgUntil) { msg = ''; hudDirty = true; }
+  if (hudDirty) drawHud();
+  const cam = renderer.xr.getCamera();
+  _hp.setFromMatrixPosition(cam.matrixWorld);
+  _hf.set(0, 0, -1).transformDirection(cam.matrixWorld); _hf.y = 0;
+  if (_hf.lengthSq() < 1e-4) _hf.set(0, 0, -1);
+  _hf.normalize();
+  _ht.copy(_hp).addScaledVector(_hf, 0.8); _ht.y -= 0.36;
+  if (!hudPlaced) { hudMesh.position.copy(_ht); hudPlaced = true; }
+  else hudMesh.position.lerp(_ht, 1 - Math.exp(-dt * 2.5));
+  hudMesh.lookAt(_hp);
+}
+
+/* ---------------- current photo + ghost preview ---------------- */
+let cur = 0, ghost = null, ghostFor = null;
+function cycle(d) {
+  if (!photos.length) return;
+  cur = (cur + d + photos.length) % photos.length;
+  getTex(photos[cur]).ready.then(() => { hudDirty = true; });
+  hudDirty = true;
+}
+function advance() {
+  for (let k = 1; k <= photos.length; k++) {
+    const i = (cur + k) % photos.length;
+    if (!placed.has(photos[i].id)) { cur = i; getTex(photos[i]).ready.then(() => { hudDirty = true; }); hudDirty = true; return; }
+  }
+  hud('Todas as fotos estão nas paredes!');
+}
+function updateGhost(st) {
+  const p = photos[cur];
+  if (ghostFor !== p) {
+    if (ghost) scene.remove(ghost.g);
+    ghost = p ? makePhotoGroup(p, true) : null;
+    if (ghost) scene.add(ghost.g);
+    ghostFor = p;
+  }
+  if (!ghost) return;
+  const show = st && st.src && !st.grab && !st.hover && st.wall && !restoring;
+  ghost.g.visible = !!show;
+  if (show) {
+    ghost.g.matrix.copy(wallPose(st.wall.point, st.wall.normal, layout.size)).multiply(_m.makeScale(layout.size, layout.size, layout.size));
+    ghost.g.matrixWorldNeedsUpdate = true;
+  }
+}
+
+/* ---------------- controllers & hands ---------------- */
+const lineGeo = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, -1)]);
+let active = null;
+const ctrls = [0, 1].map(i => {
+  const c = renderer.xr.getController(i);
+  scene.add(c);
+  const line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.7 }));
+  line.visible = false;
+  c.add(line);
+  const st = { c, line, src: null, grab: null, hover: null, wall: null, selecting: false, pendingSelect: false, xLatch: false, prev: [], scaling: false };
+  c.addEventListener('connected', e => {
+    st.src = e.data;
+    if (!active || e.data.handedness === 'right') active = st;
+    usingHands = ctrls.some(s => s.src && s.src.hand) || !!e.data.hand;
+    hudDirty = true;
+  });
+  c.addEventListener('disconnected', () => { st.src = null; st.grab = null; st.line.visible = false; if (active === st) active = ctrls.find(s => s.src) || null; });
+  c.addEventListener('selectstart', () => { st.selecting = true; st.pendingSelect = true; active = st; });
+  c.addEventListener('selectend', () => { st.selecting = false; });
+  return st;
+});
+
+const _o = new THREE.Vector3(), _d = new THREE.Vector3();
+function targetPose(st, s) {
+  return st.wall ? wallPose(st.wall.point, st.wall.normal, s) : floatPose(_o, _d);
+}
+function updateController(st, frame, ref, dt) {
+  if (!st.src) return;
+  _o.setFromMatrixPosition(st.c.matrixWorld);
+  _d.set(0, 0, -1).transformDirection(st.c.matrixWorld);
+  ray.set(_o, _d);
+  const ph = st.grab ? null : ray.intersectObjects(photoTargets(), false)[0];
+  const wh = ray.intersectObjects(wallTargets(), false)[0];
+  const prevHover = st.hover;
+  st.hover = ph && (!wh || ph.distance < wh.distance + 0.05) ? ph.object.userData.item : null;
+  st.wall = wh ? { point: wh.point.clone(), normal: new THREE.Vector3().setFromMatrixColumn(wh.object.matrixWorld, 1).normalize() } : null;
+  if (prevHover !== st.hover) {
+    if (prevHover && !ctrls.some(s => s.hover === prevHover || s.grab === prevHover)) prevHover.fm.color.set(frameColor);
+    if (st.hover) st.hover.fm.color.set(frameHover);
+  }
+  st.line.visible = true;
+  st.line.scale.z = st.hover ? ph.distance : wh ? wh.distance : 3;
+
+  if (st.pendingSelect) {
+    st.pendingSelect = false;
+    if (st.hover) { st.grab = st.hover; st.grab.fm.color.set(frameHover); }
+    else placeCurrent(st, frame, ref);
+  }
+  if (st.grab) {
+    if (!restoring) setItemWorld(st.grab, targetPose(st, st.grab.s));
+    if (!st.selecting) { st.grab.fm.color.set(frameColor); st.grab = null; persist(); }
+  }
+
+  const gp = st.src.gamepad;
+  if (!gp || st.src.hand) return;
+  const ax = gp.axes[2] || 0, ay = gp.axes[3] || 0, b = gp.buttons;
+  if (Math.abs(ax) > 0.7 && !st.xLatch && Math.abs(ax) > Math.abs(ay)) { st.xLatch = true; cycle(ax > 0 ? 1 : -1); active = st; }
+  else if (Math.abs(ax) < 0.3) st.xLatch = false;
+  if (Math.abs(ay) > 0.2 && Math.abs(ay) > Math.abs(ax)) {
+    const f = Math.exp(-ay * dt * 1.2);
+    const it = st.grab || st.hover;
+    if (it) { it.s = clamp(it.s * f, 0.1, 3); applyItem(it); }
+    else { layout.size = clamp(layout.size * f, 0.1, 3); hudDirty = true; }
+    st.scaling = true;
+  } else if (st.scaling) { st.scaling = false; persist(); }
+  const down = i => b[i] && b[i].pressed && !st.prev[i];
+  if (down(5) && st.hover) { const it = st.hover; st.hover = null; removeItem(it); }
+  if (down(4)) autoFill(frame, ref);
+  if (down(3)) {
+    if (!wallTargets().length && session?.initiateRoomCapture && !roomCaptureUsed) { roomCaptureUsed = true; session.initiateRoomCapture(); }
+    else { walls.visible = !walls.visible; hud(walls.visible ? 'Mostrando as paredes detectadas' : 'Paredes escondidas', 2); }
+  }
+  st.prev = b.map(x => x.pressed);
+}
+
+function placeCurrent(st, frame, ref) {
+  if (restoring) { hud('Aguarde, localizando suas fotos…'); return; }
+  const p = photos[cur];
+  if (!p) { hud('Nenhuma foto escolhida. Saia e escolha fotos na página.'); return; }
+  const pose = targetPose(st, layout.size);
+  ensureRoom(pose, frame, ref);
+  placePhoto(p, pose, layout.size);
+  if (!st.wall) hud('Sem parede aqui: a foto ficou flutuando. Aponte para uma parede para fixar.', 5);
+  advance();
+  persist();
+}
+
+function autoFill(frame, ref) {
+  if (restoring) { hud('Aguarde, localizando suas fotos…'); return; }
+  const list = [...planeMap.values()].filter(e => e.vertical && (!hasLabels || e.label === 'wall'));
+  if (!list.length) { hud('Nenhuma parede detectada. Aperte o analógico para fazer a configuração de espaço.', 6); return; }
+  const todo = photos.filter(p => !placed.has(p.id));
+  if (!todo.length) { hud('Todas as fotos já estão nas paredes!'); return; }
+  const head = headPos();
+  const s = layout.size;
+  list.sort((a, b) => new THREE.Vector3().setFromMatrixPosition(a.mesh.matrixWorld).distanceTo(head) - new THREE.Vector3().setFromMatrixPosition(b.mesh.matrixWorld).distanceTo(head));
+  let k = 0;
+  for (const e of list) {
+    if (k >= todo.length) break;
+    const m = e.mesh.matrixWorld;
+    const pts = e.plane.polygon.map(v => new THREE.Vector3(v.x, 0, v.z).applyMatrix4(m));
+    const c = pts.reduce((a, p) => a.add(p), new THREE.Vector3()).multiplyScalar(1 / pts.length);
+    const n = new THREE.Vector3().setFromMatrixColumn(m, 1).normalize();
+    if (n.dot(head.clone().sub(c)) < 0) n.negate();
+    const h = new THREE.Vector3().crossVectors(UP, n);
+    if (h.lengthSq() < 1e-4) continue;
+    h.normalize();
+    let tmin = Infinity, tmax = -Infinity, ymin = Infinity, ymax = -Infinity;
+    for (const p of pts) { const t = p.clone().sub(c).dot(h); tmin = Math.min(tmin, t); tmax = Math.max(tmax, t); ymin = Math.min(ymin, p.y); ymax = Math.max(ymax, p.y); }
+    const half = s / 2 + BORDER * s;
+    const y = ymax - ymin > 2 * half + 0.2 ? clamp(1.5, ymin + half + 0.1, ymax - half - 0.1) : (ymin + ymax) / 2;
+    let cursor = tmin + 0.3;
+    while (k < todo.length) {
+      const p = todo[k];
+      const w = s * (p.w / p.h + 2 * BORDER);
+      if (cursor + w > tmax - 0.3) break;
+      const pt = c.clone().addScaledVector(h, cursor + w / 2); pt.y = y;
+      const pose = wallPose(pt, n, s);
+      ensureRoom(pose, frame, ref);
+      placePhoto(p, pose, s);
+      cursor += w + 0.18;
+      k++;
+    }
+  }
+  persist();
+  hud(k ? `${k} foto${k === 1 ? '' : 's'} espalhada${k === 1 ? '' : 's'} pelas paredes` + (k < todo.length ? `. Faltou espaço para ${todo.length - k}.` : '') : 'Não coube nenhuma foto nas paredes detectadas.', 5);
+}
+
+/* ---------------- session ---------------- */
+renderer.setAnimationLoop((t, frame) => {
+  if (!frame) return;
+  const dt = Math.min(0.1, clock.getDelta());
+  const ref = renderer.xr.getReferenceSpace();
+  updatePlanes(frame, ref);
+  if (anchor) {
+    const p = frame.getPose(anchor.anchorSpace, ref);
+    if (p) { room.matrix.fromArray(p.transform.matrix); room.matrixWorldNeedsUpdate = true; room.visible = true; }
+  }
+  scene.updateMatrixWorld();
+  for (const st of ctrls) updateController(st, frame, ref, dt);
+  updateGhost(active);
+  updateHud(dt);
+  renderer.render(scene, camera);
+});
+
+function withTimeout(p, ms) { return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), ms))]); }
+
+async function startXR() {
+  if (session) return;
+  try {
+    session = await navigator.xr.requestSession('immersive-ar', {
+      requiredFeatures: ['local-floor'],
+      optionalFeatures: ['plane-detection', 'anchors', 'hand-tracking']
+    });
+  } catch (err) { setStatus('Não consegui abrir a realidade mista: ' + err.message); session = null; return; }
+  session.addEventListener('end', onEnd);
+  await renderer.xr.setSession(session);
+  hudPlaced = false; roomCaptureUsed = false; hasLabels = false;
+  room.matrix.identity(); room.matrixWorldNeedsUpdate = true;
+  room.visible = !layout.anchor;
+  for (const it of layout.items) {
+    const p = byId(it.id);
+    if (!p) continue;
+    const item = createItem(p, it.s);
+    item.m.fromArray(it.m);
+    applyItem(item);
+    room.add(item.g);
+    placed.set(p.id, item);
+  }
+  cur = Math.max(0, photos.findIndex(p => !placed.has(p.id)));
+  if (photos[cur]) getTex(photos[cur]).ready.then(() => { hudDirty = true; });
+  hud(photos.length ? 'Aponte para uma parede e aperte o gatilho (ou faça a pinça).' : 'Nenhuma foto escolhida ainda.', 6);
+
+  if (layout.anchor) {
+    if (session.restorePersistentAnchor) {
+      restoring = true;
+      hud('Localizando suas fotos…', 10);
+      const uuid = layout.anchor;
+      try {
+        anchor = await withTimeout(session.restorePersistentAnchor(uuid), 10000);
+        hud(placed.size ? 'Suas fotos voltaram para as paredes.' : 'Aponte para uma parede e aperte o gatilho.', 4);
+      } catch (err) {
+        try { await session.deletePersistentAnchor?.(uuid); } catch {}
+        layout.anchor = null; anchor = null;
+        for (const it of placed.values()) room.remove(it.g);
+        placed.clear();
+        room.matrix.identity(); room.matrixWorldNeedsUpdate = true; room.visible = true;
+        persist();
+        hud('Não reconheci o ambiente salvo. Pendure as fotos de novo.', 7);
+      }
+      restoring = false;
+    } else { layout.anchor = null; room.visible = true; }
+  }
+  setTimeout(() => {
+    if (session && !wallTargets().length)
+      hud('Nenhuma parede detectada. Aperte o analógico para fazer a configuração de espaço, ou permita os dados espaciais.', 8);
+  }, 4000);
+}
+
+function onEnd() {
+  session = null; anchor = null; anchorPending = false; restoring = false;
+  for (const e of planeMap.values()) { walls.remove(e.mesh); e.mesh.geometry.dispose(); }
+  planeMap.clear();
+  for (const it of placed.values()) room.remove(it.g);
+  placed.clear();
+  for (const st of ctrls) { st.grab = null; st.hover = null; st.wall = null; }
+  if (ghost) { scene.remove(ghost.g); ghost = null; ghostFor = null; }
+  renderGrid();
+  setStatus('Você saiu da realidade mista. As posições foram salvas.');
+}
+
+$('#enter').addEventListener('click', startXR);
+}
+</script>
+</body>
+</html>
