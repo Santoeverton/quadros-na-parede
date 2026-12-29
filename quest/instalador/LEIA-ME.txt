@@ -1,0 +1,2 @@
+﻿Coloque aqui as fotos que você quer no Quest (JPG, PNG, WEBP, GIF ou BMP). Pode usar pastas.
+Depois ligue o cabo e abra "Copiar fotos para o Quest", na área de trabalho.

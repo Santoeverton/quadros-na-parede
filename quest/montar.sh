@@ -23,6 +23,7 @@ java -jar "$bt/lib/apksigner.jar" sign --ks "$chave" --ks-pass env:SENHA --out Q
 java -jar "$bt/lib/apksigner.jar" verify --print-certs Quadros.apk | head -2
 "$bt/aapt2" dump badging Quadros.apk | head -3
 mkdir -p "$saida/Quadros no Quest"
-cp Quadros.apk "$aqui/instalador/instalar.ps1" "$saida/Quadros no Quest/"
+cp Quadros.apk "$aqui/instalador/"{instalar,copiar-fotos}.ps1 "$saida/Quadros no Quest/"
 cp "$sdk"/platform-tools-latest-windows/platform-tools/{adb.exe,AdbWinApi.dll,AdbWinUsbApi.dll,NOTICE.txt} "$saida/Quadros no Quest/"
-cp "$aqui/instalador/Instalar Quadros no Quest.cmd" "$saida/"
+cp "$aqui/instalador/"*.cmd "$saida/"
+mkdir -p "$saida/Fotos para o Quest"; cp "$aqui/instalador/LEIA-ME.txt" "$saida/Fotos para o Quest/"
